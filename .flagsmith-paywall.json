@@ -1,0 +1,83 @@
+{
+  "experiment_name": "Paywall: annual vs trial",
+  "hypothesis": "Defaulting to the annual plan raises revenue per visitor vs monthly-first; a 7-day free trial raises subscribe clicks but may lower revenue per visitor.",
+  "feature": "paywall_layout",
+  "control": "monthly_first",
+  "variants": [
+    "annual_first",
+    "trial_7d"
+  ],
+  "metric_event": "paywall_subscribe",
+  "metric_name": "paywall_subscribe",
+  "app_url": "http://localhost:4000",
+  "min_per_variant": 200,
+  "phase": "INSTRUMENT",
+  "created_at": "2026-11-28T10:21:09.900Z",
+  "updated_at": "2026-11-28T10:26:38.822Z",
+  "paywall": {
+    "view_event": "paywall_view",
+    "subscribe_event": "paywall_subscribe",
+    "revenue_event": "subscription_revenue",
+    "prices": {
+      "monthly": 4.99,
+      "annual": 39.99
+    },
+    "trial_to_paid": 0.4,
+    "trial_to_paid_source": "ASSUMPTION (industry rule of thumb; replace with your measured rate)",
+    "months": 1,
+    "playbook": "annual_vs_trial",
+    "prices_locked_at": "2026-11-28T10:21:09.902Z",
+    "trial_variants": [
+      "trial_7d"
+    ],
+    "guardrails": [
+      {
+        "event": "paywall_view",
+        "aggregation": "count",
+        "direction": "informational"
+      }
+    ],
+    "metric_ids": {
+      "revenue": 1675,
+      "paywall_view": 1676
+    },
+    "analysis": {
+      "at": "2026-11-28T10:26:38.821Z",
+      "verdict": "WINNER",
+      "srm_p": 0.827,
+      "drift": [],
+      "rpv_best": "annual_first",
+      "p_rpv": 0.991,
+      "conv_best": "trial_7d",
+      "trap": true,
+      "trial_to_paid": 0.4,
+      "breakeven": {
+        "trial_7d": 2.4206382953614267
+      },
+      "segments": []
+    }
+  },
+  "environment_name": "Production",
+  "feature_id": 308025,
+  "variant_ids": {
+    "trial_7d": 38567,
+    "annual_first": 38566
+  },
+  "metric_id": 1674,
+  "experiment_id": 1643,
+  "status": "running",
+  "split": [
+    33.33,
+    33.33
+  ],
+  "rollout": 100,
+  "instrumented": true,
+  "last_refresh": "2026-11-28T10:26:37.468Z",
+  "last_results": {
+    "as_of": "2026-11-28T10:26:37.434382Z",
+    "best": "trial_7d",
+    "ctw": 0.9630705066246634,
+    "verdict": "WINNER trial_7d (96.3% to beat control, lift +34.7%)"
+  },
+  "decision_ready": true
+}

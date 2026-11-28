@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.flagsmith-experiment.json.bak
+node_modules/
+.impeccable/
+
+# not part of the submission repo
+video/
+.DS_Store
+app/.data/
+.hyperframes/

@@ -1,0 +1,27 @@
+{
+  "results": {
+    "as_of": "2026-11-28T12:00:00Z",
+    "is_final": false,
+    "last_error_at": null,
+    "refresh_requested_at": "2026-11-28T11:59:00Z",
+    "payload": {
+      "srm_p_value": 0.62,
+      "metrics": [
+        {
+          "metric_id": 7,
+          "variants": {
+            "control": { "n": 500, "sum": 43, "sum_squares": 43 },
+            "ai_label": { "n": 500, "sum": 26, "sum_squares": 26 },
+            "ai_label_verified": { "n": 500, "sum": 41, "sum_squares": 41 }
+          },
+          "inference": {
+            "ai_label": { "lift": -0.395, "ci_low": -0.62, "ci_high": -0.17, "chance_to_win": 0.004 },
+            "ai_label_verified": { "lift": -0.047, "ci_low": -0.40, "ci_high": 0.31, "chance_to_win": 0.40 }
+          },
+          "conversions_timeseries": null
+        }
+      ],
+      "exposures_timeseries": { "granularity": "hour", "points": [] }
+    }
+  }
+}

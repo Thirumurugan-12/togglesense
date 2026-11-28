@@ -1,0 +1,59 @@
+{
+  "_events": "Shared event convention: paywall_view (Count, informational), paywall_subscribe (Occurrence, PRIMARY), subscription_revenue (Sum of numeric value = first charge in USD; trial = 0).",
+  "annual_vs_trial": {
+    "title": "Annual-first default AND 7-day trial vs monthly-first (3 arms)",
+    "control": "monthly_first",
+    "variants": ["annual_first", "trial_7d"],
+    "trial_variants": ["trial_7d"],
+    "hypothesis": "Defaulting to the annual plan raises revenue per visitor vs monthly-first; a 7-day free trial raises subscribe clicks but may lower revenue per visitor.",
+    "guardrails": [{ "event": "paywall_view", "aggregation": "count", "direction": "informational" }]
+  },
+  "annual_first": {
+    "title": "Annual plan preselected with 'save X%' vs monthly-first",
+    "control": "monthly_first",
+    "variants": ["annual_first"],
+    "trial_variants": [],
+    "hypothesis": "Preselecting annual (shown as per-month equivalent) raises revenue per visitor without cutting subscribe rate by more than 20%.",
+    "guardrails": [{ "event": "subscription_refund", "aggregation": "occurrence", "direction": "down" }]
+  },
+  "free_trial": {
+    "title": "7-day free trial vs pay now",
+    "control": "no_trial",
+    "variants": ["trial_7d"],
+    "trial_variants": ["trial_7d"],
+    "hypothesis": "A 7-day free trial raises subscribe rate enough to beat pay-now revenue per visitor after trial-to-paid conversion.",
+    "guardrails": [{ "event": "trial_cancel", "aggregation": "occurrence", "direction": "down" }]
+  },
+  "tiers_decoy": {
+    "title": "3 tiers with a decoy anchor vs 2 tiers",
+    "control": "two_tiers",
+    "variants": ["three_tiers_decoy"],
+    "trial_variants": [],
+    "hypothesis": "Adding an expensive anchor tier shifts choice toward the mid tier and raises revenue per visitor.",
+    "guardrails": [{ "event": "paywall_dismiss", "aggregation": "occurrence", "direction": "down" }]
+  },
+  "price_point": {
+    "title": "Price-point test (e.g. $4.99 vs $5.99 monthly)",
+    "control": "price_499",
+    "variants": ["price_599"],
+    "trial_variants": [],
+    "hypothesis": "A higher price lowers subscribe rate by less than it raises price, so revenue per visitor goes up.",
+    "guardrails": [{ "event": "subscription_refund", "aggregation": "occurrence", "direction": "down" }]
+  },
+  "hard_vs_soft": {
+    "title": "Hard paywall vs soft (dismissible / metered) paywall",
+    "control": "soft",
+    "variants": ["hard"],
+    "trial_variants": [],
+    "hypothesis": "A hard paywall raises revenue per visitor without dropping engaged sessions by more than 10%.",
+    "guardrails": [{ "event": "session_engaged", "aggregation": "occurrence", "direction": "up", "expected": "not_decrease" }]
+  },
+  "placement": {
+    "title": "Upsell placement: cart panel vs dedicated page only",
+    "control": "page_only",
+    "variants": ["cart_panel"],
+    "trial_variants": [],
+    "hypothesis": "Showing the membership upsell in the cart raises subscriptions without hurting checkout completion.",
+    "guardrails": [{ "event": "checkout_complete", "aggregation": "occurrence", "direction": "up", "expected": "not_decrease" }]
+  }
+}

@@ -57,3 +57,15 @@ test('CLI output is compact (<= 15 lines) and recommends EU override', () => {
   assert.ok(lines.length <= 15, `${lines.length} lines`);
   assert.match(out, /RECOMMEND: global=no_label; segment override\(s\): region=EU -> ai_label_verified/);
 });
+
+test('shared event log: paywall_layout records are ignored (no false "mixed" identities)', () => {
+  // Same identities also see the paywall experiment (tagged experiment:"paywall_layout"), as in the live app log.
+  const pw = records.filter((x) => x.type === 'exposure').map((x) => ({ ...x, experiment: 'paywall_layout', variant: 'annual_first', type: 'exposure' }));
+  const mixedLog = [...records, ...pw, ...pw.slice(0, 50).map((x) => ({ ...x, type: 'add_to_cart' }))];
+  const m = analyze(mixedLog, { metric: 'add_to_cart', min: 100, draws: 5000, seed: 7 });
+  assert.strictEqual(m.mixed, 1);
+  assert.deepStrictEqual(m.variants, ['ai_label', 'ai_label_verified', 'no_label']);
+  assert.strictEqual(m.global.best, 'no_label');
+  const p = analyze(mixedLog, { feature: 'paywall_layout', metric: 'add_to_cart', min: 1, draws: 1000 });
+  assert.deepStrictEqual(p.variants, ['annual_first']);
+});

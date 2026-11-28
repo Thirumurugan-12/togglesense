@@ -5,12 +5,14 @@
 'use strict';
 const { execFileSync } = require('child_process');
 const L = require('./lib');
+// Never count the skills' own files (docs/tests name the flag); only the app code matters.
+const SELF = ((r) => (r && !r.startsWith('..') ? [`:!${r}/**`] : []))(require('path').relative(process.cwd(), require('path').resolve(__dirname, '..', '..')));
 
 const a = L.args();
 const s = L.requireState();
 const grep = (args) => {
   try {
-    return execFileSync('git', ['grep', '--untracked', '-n', '-I', ...args, '--', a.path || '.', ':!.flagsmith-experiment.json', ':!**/*.jsonl', ':!*.md', ':!**/*.md', ':!**/node_modules/**'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+    return execFileSync('git', ['grep', '--untracked', '-n', '-I', ...args, '--', a.path || '.', ':!.flagsmith-*.json', ':!*.protocol.json', ...SELF, ':!*.jsonl', ':!*.md', ':!**/node_modules/**'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
   } catch (e) { return e.status === 1 ? [] : L.die(`git grep failed: ${String(e.stderr).split('\n')[0]}`); }
 };
 const loc = (hits) => hits.slice(0, 3).map((h) => h.split(':').slice(0, 2).join(':')).join(' ');

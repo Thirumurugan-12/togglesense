@@ -22,6 +22,10 @@ if (!s.environment_name) {
   if (typeof name === 'string') L.writeState({ environment_name: name });
 }
 const envName = L.readState().environment_name || '?';
+if (apply && /prod/i.test(envName) && !a['prod-ok']) {
+  L.audit('create', 'refused', [`production env "${envName}" without --prod-ok`], {}, { actor: 'human' });
+  L.die(`environment "${envName}" looks like production; re-run with --apply --prod-ok after explicit human approval`);
+}
 lines.push(`env: ${envName}${/prod/i.test(envName) ? '  !! PRODUCTION — needs --prod-ok on mutations' : ''}`);
 
 // Warehouse (results need one; Cloud may fall back to the managed store).
@@ -94,5 +98,6 @@ if (!st.experiment_id) {
 } else lines.push(`experiment: id ${st.experiment_id} (${st.status})`);
 
 if (apply) L.writeState({ phase: 'INSTRUMENT' });
+L.audit('create', apply ? 'allowed' : 'dry-run', [apply ? '--apply' : 'no --apply'], { plan: lines.filter((l) => /would|creating|adding/.test(l)) }, { actor: apply ? 'human' : 'agent' });
 lines.push(apply ? 'done. next: INSTRUMENT (references/instrument.md)' : 'DRY-RUN: nothing changed. Show this to the human, then re-run with --apply');
 console.log(lines.join('\n'));

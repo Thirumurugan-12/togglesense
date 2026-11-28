@@ -5,8 +5,11 @@ import type { IFlagsmith } from "@flagsmith/flagsmith/types";
 import { FlagsmithProvider, useExperiment, useFlagsmith, useFlagsmithLoading } from "@flagsmith/flagsmith/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type AnyVariant,
   type Device,
   EVENT_ADD_TO_CART,
+  EVENT_CHECKOUT_STARTED,
+  EVENT_MEMBERSHIP_CANCEL,
   EVENT_PAYWALL_SUBSCRIBE,
   EXPERIMENTS,
   type EventOf,
@@ -34,6 +37,9 @@ const DEMO_OVERRIDE_PARAM: Record<ExperimentKey, string> = {
 
 /** Events after which we flush the Flagsmith buffer immediately (conversions). */
 const FLUSH_ON = new Set<string>([EVENT_ADD_TO_CART, EVENT_PAYWALL_SUBSCRIBE]);
+
+/** Guardrail events (CONTRACT v2). Not tied to a rendered treatment, so they never record an exposure. */
+export type GuardrailEvent = typeof EVENT_CHECKOUT_STARTED | typeof EVENT_MEMBERSHIP_CANCEL;
 
 export interface Visitor {
   identity: string;
@@ -212,6 +218,65 @@ export function useExperimentFlag<K extends ExperimentKey>(key: K): ExperimentFl
     () => ({ ready, variant, visitor, mode, enrolled, track }),
     [ready, variant, visitor, mode, enrolled, track],
   );
+}
+
+// ---------- guardrails (no exposure) ----------
+
+export interface PeekedVariant<K extends ExperimentKey> {
+  variant: VariantOf<K>;
+  /** The identity is counted by this experiment (same rule as useExperimentFlag). */
+  enrolled: boolean;
+}
+
+export interface GuardrailRecord {
+  experiment: ExperimentKey;
+  variant: AnyVariant;
+}
+
+/**
+ * Guardrail tracking for pages that do NOT render a treatment (/checkout, member panel on /plus).
+ * `peek()` reads the visitor's current variant WITHOUT recording a `$flag_exposure` (it uses
+ * `getAllFlags()`, not `useExperiment`/`getExperimentFlag`). `send()` fires ONE Flagsmith
+ * `trackEvent` (events are per identity, so every experiment the identity is in sees it) and
+ * writes one local record per experiment so the skills can attribute it to a variant.
+ */
+export function useGuardrails() {
+  const rt = useContext(RuntimeContext);
+  const { visitor, mode, fs, fromServer } = rt;
+  const ready = !!visitor && (mode === "demo" || rt.ready);
+
+  const peek = useCallback(
+    <K extends ExperimentKey>(key: K): PeekedVariant<K> => {
+      const control = EXPERIMENTS[key].control as VariantOf<K>;
+      if (!visitor) return { variant: control, enrolled: false };
+      if (mode === "demo") {
+        const forced = new URLSearchParams(window.location.search).get(DEMO_OVERRIDE_PARAM[key]);
+        return { variant: isVariantOf(key, forced) ? forced : hashToVariant(key, visitor.identity), enrolled: true };
+      }
+      const flag = fs?.getAllFlags()?.[key] ?? null;
+      return {
+        variant: resolveVariantFor(key, flag),
+        enrolled: fromServer && !!flag && (flag.experiment ? flag.experiment.inExperiment : true),
+      };
+    },
+    [visitor, mode, fs, fromServer],
+  );
+
+  const send = useCallback(
+    (event: GuardrailEvent, records: GuardrailRecord[]) => {
+      if (!visitor) return false;
+      if (fs) {
+        // Same call shape as conversions: browser SDK 12.6 trackEvent(event, opts?). Flushed right away.
+        fs.trackEvent(event);
+        fs.flushEvents().catch(() => {});
+      }
+      for (const r of records) logLocal(visitor, r.experiment, event, r.variant);
+      return true;
+    },
+    [visitor, fs],
+  );
+
+  return useMemo(() => ({ ready, mode, visitor, peek, send }), [ready, mode, visitor, peek, send]);
 }
 
 // ---------- Experiment 1 convenience provider (one exposure per product page) ----------

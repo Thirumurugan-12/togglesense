@@ -1,4 +1,4 @@
-// Glue to the flagsmith-experiment-lifecycle skill (required sibling dependency).
+// Glue to the flagsmith-segment-rollout skill (required sibling dependency; formerly flagsmith-experiment-lifecycle).
 // - Points the lifecycle state file at .flagsmith-paywall.json (unless FLAGSMITH_EXPERIMENT_STATE is set),
 //   so a paywall test never clobbers another experiment's .flagsmith-experiment.json.
 // - Re-exports the lifecycle lib.js (CLI wrapper, state, gates) and runs lifecycle scripts as children.
@@ -10,9 +10,10 @@ const { spawnSync } = require('child_process');
 if (!process.env.FLAGSMITH_EXPERIMENT_STATE) {
   process.env.FLAGSMITH_EXPERIMENT_STATE = path.join(process.cwd(), '.flagsmith-paywall.json');
 }
-const LIFE = process.env.FLAGSMITH_LIFECYCLE_DIR || path.join(__dirname, '..', '..', 'flagsmith-experiment-lifecycle', 'scripts');
+// FLAGSMITH_SEGMENT_ROLLOUT_DIR (preferred) or FLAGSMITH_LIFECYCLE_DIR (alias, pre-rename name) -> that skill's scripts/.
+const LIFE = process.env.FLAGSMITH_SEGMENT_ROLLOUT_DIR || process.env.FLAGSMITH_LIFECYCLE_DIR || path.join(__dirname, '..', '..', 'flagsmith-segment-rollout', 'scripts');
 if (!fs.existsSync(path.join(LIFE, 'lib.js'))) {
-  process.stderr.write(`ERROR: flagsmith-experiment-lifecycle skill not found at ${LIFE} (install it next to this skill or set FLAGSMITH_LIFECYCLE_DIR)\n`);
+  process.stderr.write(`ERROR: flagsmith-segment-rollout skill not found at ${LIFE} (install it next to this skill or set FLAGSMITH_SEGMENT_ROLLOUT_DIR)\n`);
   process.exit(3);
 }
 const L = require(path.join(LIFE, 'lib.js'));

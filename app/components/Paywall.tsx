@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
+  EVENT_MEMBERSHIP_CANCEL,
   EVENT_PAYWALL_SUBSCRIBE,
   EVENT_PAYWALL_VIEW,
   EVENT_SUBSCRIPTION_REVENUE,
@@ -13,7 +14,7 @@ import {
 } from "@/lib/experiment";
 import { money2 } from "@/lib/products";
 import { type Membership, useCart } from "./Cart";
-import { type ExperimentFlagState, useExperimentFlag } from "./Experiment";
+import { type ExperimentFlagState, useExperimentFlag, useGuardrails } from "./Experiment";
 import { BoltIcon, Check, LockIcon, PlusBadge, ShieldIcon, TagIcon, TruckIcon } from "./ui";
 
 // Experiment 2 (`paywall_layout`) — see CONTRACT.md. Plan prices and per-variant copy are fixed
@@ -37,11 +38,14 @@ function firstCharge(plan: PlanId, trial: boolean) {
 export function Paywall({ placement }: { placement: Placement }) {
   const { membership, hydrated } = useCart();
   const [joined, setJoined] = useState<Membership | null>(null);
+  const [cancelled, setCancelled] = useState(false);
 
   if (!hydrated) return <PaywallSkeleton placement={placement} />;
   if (joined) return <Welcome placement={placement} membership={joined} />;
   // Members never see the offer, so they are never exposed to the experiment.
-  if (membership) return <MemberCard placement={placement} membership={membership} />;
+  if (membership)
+    return <MemberCard placement={placement} membership={membership} onCancelled={() => setCancelled(true)} />;
+  if (cancelled && placement === "page") return <Cancelled onShowPlans={() => setCancelled(false)} />;
   return <PaywallOffer placement={placement} onJoined={setJoined} />;
 }
 
@@ -101,8 +105,8 @@ function PaywallLayout({
       // Revenue first, then the primary event (which flushes the Flagsmith buffer, sending both).
       track(EVENT_SUBSCRIPTION_REVENUE, due);
       track(EVENT_PAYWALL_SUBSCRIBE);
-      join(plan, trial);
-      onJoined({ plan, trial, since: new Date().toISOString() });
+      join(plan, trial, variant);
+      onJoined({ plan, trial, since: new Date().toISOString(), variant });
     }, 700);
   };
 
@@ -383,13 +387,44 @@ function Welcome({ placement, membership }: { placement: Placement; membership: 
   );
 }
 
-function MemberCard({ placement, membership }: { placement: Placement; membership: Membership }) {
+function MemberCard({
+  placement,
+  membership,
+  onCancelled,
+}: {
+  placement: Placement;
+  membership: Membership;
+  onCancelled?: () => void;
+}) {
   const { cancelMembership } = useCart();
+  const guard = useGuardrails();
+  const [step, setStep] = useState<"idle" | "manage" | "confirm">("idle");
+  const [cancelling, setCancelling] = useState(false);
+  const stepRef = useRef<HTMLDivElement>(null);
   const H = placement === "page" ? "h1" : "h2";
+
+  useEffect(() => {
+    if (step !== "idle") stepRef.current?.focus();
+  }, [step]);
+
+  const confirmCancel = () => {
+    if (cancelling) return;
+    setCancelling(true);
+    // Guardrail `membership_cancel` (CONTRACT v2): attributed to the variant the member joined under.
+    // Memberships from before that was stored fall back to the current (non-exposing) assignment.
+    const peeked = guard.peek(PAYWALL_FEATURE_KEY);
+    const variant = membership.variant ?? peeked.variant;
+    const log = !!membership.variant || peeked.enrolled;
+    guard.send(EVENT_MEMBERSHIP_CANCEL, log ? [{ experiment: PAYWALL_FEATURE_KEY, variant }] : []);
+    cancelMembership();
+    onCancelled?.();
+  };
+
   return (
     <section
       aria-label="Your membership"
-      className={`rounded-3xl border border-zinc-200 bg-zinc-50/60 ${placement === "page" ? "p-8 sm:p-10" : "p-5"}`}
+      data-joined-variant={membership.variant}
+      className={`rounded-3xl border border-zinc-200 bg-zinc-50/60 ${placement === "page" ? "p-6 sm:p-10" : "p-5"}`}
     >
       <p className="text-sm font-medium text-zinc-500">Your membership</p>
       <H className={`mt-1 font-semibold tracking-tight ${placement === "page" ? "text-3xl" : "text-lg"}`}>
@@ -399,16 +434,114 @@ function MemberCard({ placement, membership }: { placement: Placement; membershi
         {PLANS[membership.plan].name} plan{membership.trial ? " (free trial)" : ""} · free 2-day shipping and 10% off are applied
         automatically.
       </p>
-      {placement === "page" && (
+      {placement === "page" && step === "idle" && (
         <button
           type="button"
-          onClick={cancelMembership}
-          className="mt-5 text-sm font-medium text-zinc-600 underline decoration-zinc-300 underline-offset-4 hover:text-zinc-900 hover:decoration-zinc-900"
+          onClick={() => setStep("manage")}
+          className="mt-5 h-11 rounded-full border border-zinc-300 bg-white px-5 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-900 hover:text-zinc-900"
         >
-          Cancel membership (demo reset)
+          Manage membership
         </button>
       )}
+      {placement === "page" && step === "manage" && (
+        <div
+          ref={stepRef}
+          tabIndex={-1}
+          role="region"
+          aria-label="Manage membership"
+          className="mt-5 max-w-md rounded-2xl border border-zinc-200 bg-white p-4 outline-none animate-[fade_300ms_cubic-bezier(0.16,1,0.3,1)]"
+        >
+          <dl className="space-y-1.5 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-zinc-600">Plan</dt>
+              <dd className="tabular-nums">
+                {PLANS[membership.plan].name} · {money2(PLANS[membership.plan].price)}/{PLANS[membership.plan].period}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-zinc-600">Member since</dt>
+              <dd className="tabular-nums">{formatDate(membership.since)}</dd>
+            </div>
+          </dl>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setStep("idle")}
+              className="h-11 rounded-full border border-zinc-300 px-4 text-sm font-medium text-zinc-700 transition-colors hover:border-zinc-900 hover:text-zinc-900"
+            >
+              Done
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep("confirm")}
+              className="h-11 rounded-full px-4 text-sm font-medium text-red-700 underline decoration-red-200 underline-offset-4 transition-colors hover:decoration-red-700"
+            >
+              Cancel membership
+            </button>
+          </div>
+        </div>
+      )}
+      {placement === "page" && step === "confirm" && (
+        <div
+          ref={stepRef}
+          tabIndex={-1}
+          role="alertdialog"
+          aria-label="Confirm cancellation"
+          aria-describedby="cancel-desc"
+          className="mt-5 max-w-md rounded-2xl border border-red-200 bg-white p-4 outline-none animate-[fade_300ms_cubic-bezier(0.16,1,0.3,1)]"
+        >
+          <p className="text-sm font-semibold">Cancel your Lumora+ membership?</p>
+          <p id="cancel-desc" className="mt-1 text-sm text-zinc-600">
+            Free 2-day shipping and members&rsquo; prices stop right away{membership.trial ? " and your free trial ends" : ""}.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setStep("manage")}
+              disabled={cancelling}
+              className="h-11 flex-1 rounded-full bg-zinc-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-zinc-800"
+            >
+              Keep membership
+            </button>
+            <button
+              type="button"
+              onClick={confirmCancel}
+              disabled={cancelling || !guard.ready}
+              aria-busy={cancelling}
+              className="h-11 flex-1 rounded-full border border-red-300 px-4 text-sm font-semibold text-red-700 transition-colors hover:border-red-700 disabled:opacity-50"
+            >
+              Yes, cancel
+            </button>
+          </div>
+        </div>
+      )}
     </section>
+  );
+}
+
+function formatDate(iso: string) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function Cancelled({ onShowPlans }: { onShowPlans: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div ref={ref} tabIndex={-1} role="status" className="rounded-3xl border border-zinc-200 bg-zinc-50/60 p-6 outline-none sm:p-10">
+      <h1 className="text-3xl font-semibold tracking-tight">
+        Your <PlusBadge /> membership is cancelled
+      </h1>
+      <p className="mt-2 text-sm text-zinc-600">Nothing more will be charged to your demo card. You can rejoin anytime.</p>
+      <div className="mt-5 flex flex-wrap gap-3 text-sm">
+        <Link href="/" className="rounded-full bg-zinc-900 px-5 py-2.5 font-semibold text-white hover:bg-zinc-800">
+          Continue shopping
+        </Link>
+        <button type="button" onClick={onShowPlans} className="rounded-full border border-zinc-300 px-5 py-2.5 font-medium hover:border-zinc-900">
+          See plans
+        </button>
+      </div>
+    </div>
   );
 }
 

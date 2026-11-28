@@ -3,7 +3,7 @@
 // Beta-Binomial (uniform prior) Monte Carlo: P(variant is best) per segment; flags segments whose
 // best variant differs from the global best, guarded by a minimum sample per variant.
 // Usage: segments.js (--url http://localhost:3000/api/events/export | --file events.jsonl)
-//          [--metric add_to_cart] [--by region,device] [--min 100] [--threshold 0.9] [--draws 20000] [--seed 42]
+//          [--feature review_summary_label] [--metric add_to_cart] [--by region,device] [--min 100] [--threshold 0.9] [--draws 20000] [--seed 42]
 'use strict';
 const fs = require('fs');
 
@@ -58,7 +58,12 @@ function analyze(records, opts = {}) {
   const R = rng(opts.seed ?? 42);
 
   const ids = new Map(); // identity -> {variant, ts, attrs, conv, mixed}
-  const sorted = records.filter((r) => r && r.identity).sort((x, y) => String(x.ts).localeCompare(String(y.ts)));
+  // Shared event log: paywall records carry experiment:"paywall_layout"; untagged records belong to the
+  // default experiment (review_summary_label, CONTRACT.md). Keep only this experiment's records.
+  const feature = opts.feature || 'review_summary_label';
+  const anyTagged = records.some((r) => r && r.experiment);
+  const mine = (r) => (r.experiment ? r.experiment === feature : feature === 'review_summary_label' || !anyTagged);
+  const sorted = records.filter((r) => r && r.identity && mine(r)).sort((x, y) => String(x.ts).localeCompare(String(y.ts)));
   for (const r of sorted) {
     if (r.type === 'exposure') {
       const cur = ids.get(r.identity);
@@ -130,13 +135,14 @@ async function main() {
   const records = text.split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return null; } });
   const r = analyze(records, {
     metric: a.metric || st.metric_event,
+    feature: a.feature || st.feature,
     by: a.by ? String(a.by).split(',') : undefined,
     min: a.min != null ? Number(a.min) : undefined,
     threshold: a.threshold != null ? Number(a.threshold) : undefined,
     draws: a.draws != null ? Number(a.draws) : undefined,
     seed: a.seed != null ? Number(a.seed) : undefined,
   });
-  if (!r.variants.length) L.die('no exposures in the event log');
+  if (!r.variants.length) L.die(`no exposures for ${a.feature || st.feature || 'review_summary_label'} in the event log`);
   console.log(fmt(r));
   if (L.readState()) {
     L.writeState({ segment_analysis: { at: new Date().toISOString(), global: r.global.best, overrides: r.segments.filter((g) => g.differs).map((g) => ({ trait: g.dim, value: g.value, variant: g.best, p: +g.pBest.toFixed(3) })) } });

@@ -9,8 +9,10 @@ export const CONTROL_VARIANT: Variant = "no_label";
 
 export const EVENT_ADD_TO_CART = "add_to_cart" as const;
 export const EVENT_SUMMARY_EXPANDED = "summary_expanded" as const;
+/** Guardrail (CONTRACT v2): Occurrence, direction down = bad. Fired once per visit on /checkout with items. */
+export const EVENT_CHECKOUT_STARTED = "checkout_started" as const;
 
-export const EVENT_TYPES = ["exposure", EVENT_ADD_TO_CART, EVENT_SUMMARY_EXPANDED] as const;
+export const EVENT_TYPES = ["exposure", EVENT_ADD_TO_CART, EVENT_SUMMARY_EXPANDED, EVENT_CHECKOUT_STARTED] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
 // ---------- Experiment 2: Lumora+ paywall (see CONTRACT.md) ----------
@@ -23,7 +25,18 @@ export const PAYWALL_CONTROL: PaywallVariant = "monthly_first";
 export const EVENT_PAYWALL_VIEW = "paywall_view" as const;
 export const EVENT_PAYWALL_SUBSCRIBE = "paywall_subscribe" as const;
 export const EVENT_SUBSCRIPTION_REVENUE = "subscription_revenue" as const;
-export const PAYWALL_EVENT_TYPES = ["exposure", EVENT_PAYWALL_VIEW, EVENT_PAYWALL_SUBSCRIBE, EVENT_SUBSCRIPTION_REVENUE] as const;
+/** Guardrail (CONTRACT v2): Occurrence, direction up = bad. Fired from "Cancel membership" on /plus. */
+export const EVENT_MEMBERSHIP_CANCEL = "membership_cancel" as const;
+// checkout_started is also logged against paywall_layout (second local record) so the paywall
+// skill can check that the membership offer doesn't hurt checkout either.
+export const PAYWALL_EVENT_TYPES = [
+  "exposure",
+  EVENT_PAYWALL_VIEW,
+  EVENT_PAYWALL_SUBSCRIBE,
+  EVENT_SUBSCRIPTION_REVENUE,
+  EVENT_MEMBERSHIP_CANCEL,
+  EVENT_CHECKOUT_STARTED,
+] as const;
 export type PaywallEventType = (typeof PAYWALL_EVENT_TYPES)[number];
 
 /** Fixed plan prices (never change mid-experiment). `value` sent with subscription_revenue = first charge. */

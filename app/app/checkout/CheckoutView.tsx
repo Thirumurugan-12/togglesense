@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { type Totals, useCart } from "@/components/Cart";
+import { type GuardrailRecord, useGuardrails } from "@/components/Experiment";
+import { EVENT_CHECKOUT_STARTED, FEATURE_KEY, PAYWALL_FEATURE_KEY } from "@/lib/experiment";
 import { ArrowRight, Check, LockIcon, PlusBadge } from "@/components/ui";
 import { money2 } from "@/lib/products";
 import { OrderSummary } from "../cart/CartView";
@@ -53,10 +55,36 @@ function Field({
   );
 }
 
+/**
+ * Guardrail `checkout_started` (CONTRACT v2): once per visit (browser session) when a visitor with
+ * items lands on /checkout. One Flagsmith trackEvent; local records for review_summary_label (no
+ * `experiment` field, like all experiment-1 records) and, if the visitor is in it, paywall_layout.
+ * Reads variants without recording an exposure — /checkout renders neither treatment.
+ */
+function useCheckoutStarted(hasItems: boolean) {
+  const guard = useGuardrails();
+  const { ready, visitor, peek, send } = guard;
+  useEffect(() => {
+    if (!ready || !visitor || !hasItems) return;
+    const key = `togglewars.guardrail.${EVENT_CHECKOUT_STARTED}.${visitor.identity}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {}
+    const records: GuardrailRecord[] = [];
+    const review = peek(FEATURE_KEY);
+    if (review.enrolled) records.push({ experiment: FEATURE_KEY, variant: review.variant });
+    const paywall = peek(PAYWALL_FEATURE_KEY);
+    if (paywall.enrolled) records.push({ experiment: PAYWALL_FEATURE_KEY, variant: paywall.variant });
+    send(EVENT_CHECKOUT_STARTED, records);
+  }, [ready, visitor, hasItems, peek, send]);
+}
+
 export function CheckoutView() {
   const cart = useCart();
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  useCheckoutStarted(cart.hydrated && cart.lines.length > 0 && !placed);
 
   if (placed) return <Confirmation order={placed} />;
 

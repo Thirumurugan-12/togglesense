@@ -30,7 +30,7 @@ const want = [
 // Search the app code (incl. uncommitted files) but never the skills' own folder, whose playbooks name every event.
 const skillsRel = require('path').relative(process.cwd(), require('path').resolve(__dirname, '..', '..'));
 const selfExclude = skillsRel && !skillsRel.startsWith('..') ? [`:!${skillsRel}/**`] : [];
-const inCode = (ev) => spawnSync('git', ['grep', '--untracked', '-q', '-F', ev, '--', a.path || '.', ':!**/node_modules/**', ':!**/*.jsonl', ':!**/*.md', ':!.flagsmith-*.json', ':!**/.flagsmith-*.json', ...selfExclude], { encoding: 'utf8' }).status === 0;
+const inCode = (ev) => spawnSync('git', ['grep', '--untracked', '-q', '-F', ev, '--', a.path || '.', ':!**/node_modules/**', ':!*.jsonl', ':!*.md', ':!.flagsmith-*.json', ':!**/.flagsmith-*.json', ...selfExclude], { encoding: 'utf8' }).status === 0;
 const existing = L.api('GET', L.envPath('experiment-metrics/?page_size=100'), undefined,
   '[.results[]? | {id, name, aggregation, event: .definition.event}]') || [];
 let attached = null;

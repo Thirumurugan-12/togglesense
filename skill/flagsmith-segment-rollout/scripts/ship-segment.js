@@ -4,8 +4,10 @@
 // Run AFTER `experiment.js complete` (the flag is locked while the experiment runs).
 // Usage: ship-segment.js --trait region --value EU --variant ai_label_verified [--name seg] [--confirm NAME] [--prod-ok]
 //        ship-segment.js --verify-only --trait region --value EU --variant ai_label_verified
+// Refuses (audited) if a protocol guardrail breaches for the shipped arm, unless --override-guardrail "<reason>".
 'use strict';
 const L = require('./lib');
+const G = require('./guard');
 
 const a = L.args();
 const s = L.requireState();
@@ -32,12 +34,14 @@ function verify() {
 
 if (a['verify-only']) { verify(); process.exit(0); }
 
-if (s.status !== 'completed') L.die(`experiment status is "${s.status}" — complete it first (experiment.js complete ...); the flag is locked while running`);
+if (s.status !== 'completed') L.refuse('ship-segment', [`experiment status is "${s.status}" — complete it first (experiment.js complete ...); the flag is locked while running`]);
+const evidence = { segment: seg, trait: a.trait, value: a.value, ...(isControl ? {} : G.enforce(a, s, 'ship-segment', a.variant)) };
 console.log(`PLAN segment "${seg}": ${a.trait} == ${a.value}`);
 console.log(`  flagsmith segment create ${seg} --rules '${JSON.stringify(rules)}'`);
 console.log(`  flagsmith flag update ${s.feature} --segment ${seg} --enable --weight ${weights} --yes   (env ${s.environment_name || '?'})`);
 console.log(`  everyone else keeps: ${globalVal || '(global decision not recorded)'}`);
-if (!L.gate(a, s, 'ship-segment')) process.exit(0);
+if (!L.gate(a, s, 'ship-segment', evidence)) process.exit(0);
+if (evidence.override) L.audit('guardrail-override', 'allowed', [evidence.override, ...evidence.override_reasons], evidence, { actor: 'human' });
 
 const existing = L.fs(['segment', 'get', seg, '--json', '--jq', '.id'], { allowFail: true });
 if (existing && existing.__error) L.fs(['segment', 'create', seg, '--rules', JSON.stringify(rules), '--description', `${s.experiment_name}: ${a.trait}=${a.value} -> ${expected}`]);

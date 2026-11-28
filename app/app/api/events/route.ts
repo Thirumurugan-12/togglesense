@@ -19,7 +19,7 @@ const MAX_BATCH = 1000;
 function parseRecord(input: unknown): EventRecord | string {
   if (!input || typeof input !== "object") return "record must be an object";
   const r = input as Record<string, unknown>;
-  if (typeof r.identity !== "string" || !/^visitor_[A-Za-z0-9-]{1,64}$/.test(r.identity)) return "identity must be visitor_<id>";
+  if (typeof r.identity !== "string" || !/^visitor_[A-Za-z0-9_-]{1,64}$/.test(r.identity)) return "identity must be visitor_<id>";
   // `experiment` is optional: records without it belong to experiment 1 (review_summary_label).
   let experiment: ExperimentKey = FEATURE_KEY;
   if (r.experiment !== undefined) {

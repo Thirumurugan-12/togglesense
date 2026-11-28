@@ -1,0 +1,21 @@
+{
+  "name": "Paywall: annual vs trial",
+  "hypothesis": "Defaulting to the annual plan raises revenue per visitor vs monthly-first; a 7-day free trial raises subscribe clicks but may lower revenue per visitor.",
+  "flag": "paywall_layout",
+  "control": "monthly_first",
+  "variants": ["annual_first", "trial_7d"],
+  "trial_variants": ["trial_7d"],
+  "primary": { "event": "paywall_subscribe", "aggregation": "occurrence", "direction": "up" },
+  "secondary": [
+    { "event": "subscription_revenue", "aggregation": "sum", "direction": "up" },
+    { "event": "paywall_view", "aggregation": "count", "direction": "informational" }
+  ],
+  "guardrails": [
+    { "event": "membership_cancel", "aggregation": "occurrence", "direction": "down", "bad_when": "up", "max_regression": 0.10 }
+  ],
+  "segments": ["region"],
+  "min_per_variant": 200,
+  "decision": { "min_p_best": 0.95, "segment_min_p": 0.9, "guardrail_p": 0.9, "decide_on": "revenue_per_visitor" },
+  "prices": { "monthly": 4.99, "annual": 39.99 },
+  "_notes": "direction = Flagsmith metric polarity (up: higher is better, down: lower is better). Prices are locked: validate fails if code constants differ."
+}

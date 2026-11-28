@@ -8,11 +8,11 @@
 const L = require('./lib');
 
 const NEXT = {
-  PLAN: 'Agree hypothesis/metric/variants with the human, then: state.js init ...',
-  CREATE: 'create.js (dry-run) -> show plan -> create.js --apply',
-  INSTRUMENT: 'Edit code (references/instrument.md), verify event names, then: state.js set instrumented=true',
+  PLAN: 'Agree hypothesis/metric/variants/guardrails, write experiments/<flag>.protocol.json, then: protocol.js init --from it',
+  CREATE: 'create.js (dry-run) -> show plan -> create.js --apply; then guardrails.js (dry-run) -> --apply',
+  INSTRUMENT: 'Edit code (references/instrument.md), then: protocol.js validate --path app (PASS sets instrumented=true)',
   START: 'Show plan, get explicit "yes", then: experiment.js start --confirm "<name>"',
-  MONITOR: 'results.js (refreshes at most every 5 min). Decide when chance_to_win >95% or <5%, or sample reached',
+  MONITOR: 'results.js (refresh max every 5 min; SRM + guardrails). Decide when chance_to_win >95% or <5%, or sample reached',
   DECIDE: 'results.js + segments.js --url <app>/api/events/export; recommend global vs segment ship',
   SHIP: 'experiment.js complete ... then (optional) ship-segment.js; verify with flagsmith evaluate',
   CLEANUP: 'cleanup.js (git grep) -> remove losing branches -> cleanup.js --archive --confirm "<name>"',
@@ -97,6 +97,8 @@ if (s) {
   console.log(`experiment: "${s.experiment_name}" id=${s.experiment_id ?? '-'} status=${s.status ?? '-'}${a.live ? ' [live]' : ''}`);
   console.log(`flag: ${s.feature} (id ${s.feature_id ?? '-'}) control=${s.control} variants=${(s.variants || []).join(',')}`);
   console.log(`metric: ${s.metric_event} (id ${s.metric_id ?? '-'})${s.last_refresh ? ` | last refresh ${s.last_refresh.slice(0, 16)}Z` : ''}`);
+  const pr = L.findProtocol(s);
+  if (pr) console.log(`protocol: ${require('path').relative(process.cwd(), pr.path)} | guardrails: ${(pr.p.guardrails || []).map((g) => g.event).join(',') || 'none'}`);
   if (s.decision) console.log(`decision: ${JSON.stringify(s.decision)}`);
 }
 console.log(`next: ${NEXT[phase]}`);

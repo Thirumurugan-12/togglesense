@@ -52,7 +52,20 @@ Events, all case-sensitive:
 
 How the value reaches Flagsmith: the app calls `flagsmith.trackEvent("subscription_revenue", { value })` in the browser, and the simulator calls `flagsmith.trackEvent("subscription_revenue", { identifier, value })` in Node. This is the documented form for Sum and Mean metrics (["Sum adds up the `value` field sent with each event"](https://docs.flagsmith.com/experimentation/create-metrics)). It also matches the SDK typings: `trackEvent(event, { value?: string | number | boolean | null })` in `@flagsmith/flagsmith` 12.6 and `@flagsmith/nodejs` 9.5. Both SDKs serialise the value as a string on the wire. Flagsmith's docs show numeric values being summed.
 
-Members never see the offer, so they are never exposed.
+Members never see the offer, so they are never exposed. Instead `/plus` shows them a small "You're a Lumora+ member" panel with **Manage membership → Cancel membership → Yes, cancel** (a confirm step). The variant a visitor joined under is saved in the membership (`lumora.membership.v1` → `variant`).
+
+## Guardrails (CONTRACT v2)
+
+| Experiment | Guardrail event | Aggregation | Bad direction | When it fires |
+|---|---|---|---|---|
+| `review_summary_label` | `checkout_started` | Occurrence | down | Once per visit (browser session) when a visitor with items in the cart lands on `/checkout` |
+| `paywall_layout` | `membership_cancel` | Occurrence | up | A member confirms "Cancel membership" on `/plus` |
+
+How they are sent (`useGuardrails()` in `components/Experiment.tsx`):
+
+- **Flagsmith:** one `flagsmith.trackEvent(event)` per action, flushed immediately (same SDK call as the conversions). Flagsmith events belong to the identity, so every experiment the identity is enrolled in sees them.
+- **No extra exposure:** `/checkout` and the member panel render no treatment, so the variant is read with `flagsmith.getAllFlags()` (never `useExperiment` / `getExperimentFlag`), which records no `$flag_exposure`.
+- **Local log:** `checkout_started` writes one record with the visitor's `review_summary_label` variant (no `experiment` field, like every experiment-1 record) and, if the visitor is enrolled in `paywall_layout`, a second record with `"experiment": "paywall_layout"` and their paywall variant. `membership_cancel` writes one `paywall_layout` record with the variant the member **joined under** (older memberships without a stored variant fall back to the current assignment). Identities outside an experiment's rollout get no local record for it.
 
 ## How it works
 
@@ -147,13 +160,17 @@ Create the experiment on `paywall_layout` with 33.33% each for `annual_first` an
 
 `scripts/simulate.ts` uses the Flagsmith Node SDK (`@flagsmith/nodejs` ≥ 9.1) with the server key. Choose which experiment to drive with `--experiment review|paywall|both`. The default is `review`, which keeps the original behaviour. With `both`, each visitor sees the product page and then the paywall under the same identity. For each simulated visitor in the review experiment it:
 
-1. Creates a `visitor_<uuid>` identity with a realistic country and device mix.
+1. Creates a `visitor_<uuid>` identity (or `visitor_sim_<seed>_<i>` with `--seed`) with a realistic country and device mix.
 2. Calls `getExperimentFlag('review_summary_label', identity, traits)` to get the variant. This also records the exposure.
 3. Fires `trackEvent('add_to_cart' | 'summary_expanded', { identifier })`, using the conversion rates in the config file.
 
-For the paywall it calls `getExperimentFlag('paywall_layout', …)`, fires 1–4 `paywall_view` events, and with the configured probability fires `subscription_revenue` (with `value`) followed by `paywall_subscribe`.
+4. Guardrail: visitors who added to cart fire `checkout_started` with the configured probability (so it is roughly proportional to add-to-cart; slightly lower for `ai_label`).
 
-When all visitors are done, it runs `flushEvents()` and then `close()`, so no buffered events are lost. Finally it POSTs the same records to `<base-url>/api/events`.
+For the paywall it calls `getExperimentFlag('paywall_layout', …)`, fires 1–4 `paywall_view` events, and with the configured probability fires `subscription_revenue` (with `value`) followed by `paywall_subscribe`. Guardrail: some subscribers then fire `membership_cancel` (trial users most, annual least). With `--experiment both`, a visitor who started checkout also gets a second local `checkout_started` record attributed to their paywall variant (Flagsmith gets the event once).
+
+Visitors run in batches (`--batch`, default 1000). After each batch it awaits `flushEvents()` on the Flagsmith SDK (whose buffer is sized to hold a whole batch, so nothing is dropped) and POSTs that batch's records to `<base-url>/api/events` in chunks of 500. At the end it runs `flushEvents()` and `close()`. Ctrl-C finishes the current batch, flushes and posts it, then prints the summary. Throughput (visitors/s, records/s, Flagsmith events) is printed per batch and at the end.
+
+**Reproducible runs:** `--seed N` names identities `visitor_sim_<N>_<i>` and draws every random choice (traits, local variant assignment, behaviour) from a PRNG seeded with `(N, i)`, so the result does not depend on concurrency or batch size. Add `--start <ISO>` to fix timestamps as well: two runs with the same flags produce a byte-identical event log (checked with 12,000 visitors at different `--batch`/`--concurrency`). Against live Flagsmith, variants are Flagsmith's own (deterministic per identity). Re-using a seed re-sends the same identities, so pick a new seed for new traffic.
 
 ```bash
 npx tsx scripts/simulate.ts --users 200 --dry-run                     # preview, no network
@@ -161,9 +178,11 @@ npx tsx scripts/simulate.ts --users 300 --local-only --base-url http://localhost
 npx tsx scripts/simulate.ts --users 600 --dry-run --experiment paywall                 # preview the paywall test
 FLAGSMITH_SERVER_KEY=ser.xxx npx tsx scripts/simulate.ts --users 1000 --base-url https://<app>.vercel.app
 FLAGSMITH_SERVER_KEY=ser.xxx npx tsx scripts/simulate.ts --users 1000 --experiment both --base-url https://<app>.vercel.app
+npx tsx scripts/simulate.ts --users 20000 --experiment both --seed 42 --start 2026-11-28T00:00:00Z \
+  --batch 1000 --concurrency 25 --local-only --base-url http://localhost:4000             # large, reproducible
 ```
 
-Flags: `--users N`, `--experiment review|paywall|both`, `--base-url URL` (default `$APP_BASE_URL` or `http://localhost:4000`), `--dry-run`, `--local-only`, `--no-app`, `--concurrency N`. If `FLAGSMITH_SERVER_KEY` is missing, the script exits with a clear message instead of crashing.
+Flags: `--users N`, `--experiment review|paywall|both`, `--base-url URL` (default `$APP_BASE_URL` or `http://localhost:4000`), `--dry-run`, `--local-only`, `--no-app`, `--concurrency N`, `--seed N`, `--start ISO`, `--batch N`. If `FLAGSMITH_SERVER_KEY` is missing, the script exits with a clear message instead of crashing.
 
 ### Transparency: the traffic is simulated
 
@@ -197,5 +216,9 @@ The conversion data from the simulator is **synthetic**. Every assumption is in 
   - **Mobile:** a 0.9× multiplier.
   - **Share of subscribers who choose annual:** `monthly_first` 22%, `annual_first` 68%, `trial_7d` 12%.
   - **Result:** `annual_first` gets a slightly lower subscribe rate but much higher revenue per visitor. `trial_7d` gets the highest subscribe rate but has a $0 first charge.
+
+- **Guardrails:**
+  - **`checkout_started` given add-to-cart:** `no_label` 62%, `ai_label` 57%, `ai_label_verified` 61%.
+  - **`membership_cancel` given subscribe:** `monthly_first` 14%, `annual_first` 6%, `trial_7d` 38%.
 
 Real visitors to the deployed page go through exactly the same code paths, and their events are real.

@@ -4,6 +4,8 @@
 'use strict';
 const { execFileSync } = require('child_process');
 const L = require('./lib');
+// Never count the skills' own files (docs/tests name the flag); only the app code matters.
+const SELF = ((r) => (r && !r.startsWith('..') ? [`:!${r}/**`] : []))(require('path').relative(process.cwd(), require('path').resolve(__dirname, '..', '..')));
 
 const a = L.args();
 const s = L.requireState();
@@ -14,7 +16,7 @@ const losing = [s.control, ...s.variants].filter((v) => !kept.has(v));
 
 function grep(term) {
   try {
-    const out = execFileSync('git', ['grep', '--untracked', '-n', '-I', '-F', '-w', term, '--', a.path || '.', ':!.flagsmith-experiment.json', ':!**/node_modules/**', ':!**/*.jsonl', ':!*.md', ':!**/*.md'], { encoding: 'utf8' });
+    const out = execFileSync('git', ['grep', '--untracked', '-n', '-I', '-F', '-w', term, '--', a.path || '.', ':!.flagsmith-*.json', ':!*.protocol.json', ...SELF, ':!**/node_modules/**', ':!*.jsonl', ':!*.md'], { encoding: 'utf8' });
     return out.trim().split('\n').filter(Boolean);
   } catch (e) {
     if (e.status === 1) return []; // no matches
@@ -41,8 +43,9 @@ if (hasOverrides) {
 console.log(out.join('\n'));
 
 if (a.archive) {
-  if (hasOverrides || refs.length) L.die('refusing to archive: flag still referenced or targeted by segment overrides');
-  if (!L.gate(a, s, `archive ${s.feature}`)) process.exit(0);
+  const ev = { refs: refs.length, overrides: (d.overrides || []).length, losing };
+  if (hasOverrides || refs.length) L.refuse('archive', [refs.length ? `${refs.length} code ref(s) to ${s.feature}` : '', hasOverrides ? `${d.overrides.length} segment override(s) target it` : ''].filter(Boolean), ev);
+  if (!L.gate(a, s, 'archive', ev)) process.exit(0);
   L.fs(['feature', 'update', s.feature, '--archive']);
   L.writeState({ cleaned: true, phase: 'DONE' });
   console.log(`OK archived ${s.feature}. phase=DONE`);

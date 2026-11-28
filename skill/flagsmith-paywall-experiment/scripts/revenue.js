@@ -9,6 +9,7 @@
 const fs = require('fs');
 const { L, DEFAULT_PAYWALL, LIFE } = require('./pw');
 const { rng, probBest } = require(require('path').join(LIFE, 'segments.js'));
+const { srmPValue, plannedShares } = require(require('path').join(LIFE, 'stats.js')); // shared SRM chi-square
 
 function normal(R) { let u = 0; while (u === 0) u = R(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * R()); }
 function gamma(k, R) { // Marsaglia-Tsang (k >= 1)
@@ -41,27 +42,6 @@ function probBestRpv(arms, draws, R) {
     wins[bk]++;
   }
   return Object.fromEntries(keys.map((k) => [k, wins[k] / draws]));
-}
-
-// Chi-square upper tail via regularized incomplete gamma (series / continued fraction).
-function lnGamma(z) {
-  const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
-  let x = z, y = z, t = x + 5.5; t -= (x + 0.5) * Math.log(t);
-  let s = 1.000000000190015; for (const c of g) s += c / ++y;
-  return -t + Math.log(2.5066282746310005 * s / x);
-}
-function gammaQ(a, x) {
-  if (x <= 0) return 1;
-  if (x < a + 1) { let sum = 1 / a, d = sum, ap = a; for (let i = 0; i < 200; i++) { d *= x / ++ap; sum += d; if (Math.abs(d) < Math.abs(sum) * 1e-12) break; } return 1 - sum * Math.exp(-x + a * Math.log(x) - lnGamma(a)); }
-  let b = x + 1 - a, c = 1e300, d = 1 / b, h = d;
-  for (let i = 1; i < 200; i++) { const an = -i * (i - a); b += 2; d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300; c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300; d = 1 / d; const del = d * c; h *= del; if (Math.abs(del - 1) < 1e-12) break; }
-  return Math.exp(-x + a * Math.log(x) - lnGamma(a)) * h;
-}
-function srmPValue(counts, props) {
-  const N = counts.reduce((x, y) => x + y, 0);
-  if (!N || counts.length < 2) return 1;
-  const chi = counts.reduce((acc, c, i) => acc + (c - N * props[i]) ** 2 / (N * props[i]), 0);
-  return gammaQ((counts.length - 1) / 2, chi / 2);
 }
 
 function analyze(records, cfg = {}) {
@@ -127,12 +107,7 @@ function analyze(records, cfg = {}) {
     breakeven[t] = perRate ? (bestOther - a.cashRpv) / perRate : null;
   }
 
-  const split = Array.isArray(c.split) && c.split.length === (c.variants || []).length ? c.split : null;
-  const props = variants.map((v) => {
-    if (!split) return 1 / variants.length;
-    const i = c.variants.indexOf(v);
-    return (i >= 0 ? split[i] : 100 - split.reduce((x, y) => x + y, 0)) / 100;
-  });
+  const props = plannedShares(variants, c.control, c.variants || [], c.split);
   const srm = srmPValue(variants.map((v) => global.arms[v].n), props);
 
   const segments = [];

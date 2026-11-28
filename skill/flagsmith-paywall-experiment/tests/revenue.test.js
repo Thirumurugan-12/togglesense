@@ -58,7 +58,7 @@ test('trial expected value scales with trial->paid rate and horizon; break-even 
 });
 
 test('P(best RPV): equal arms ~50/50, clearly better arm ~1; draws are unbiased', () => {
-  const { rng } = require('../../flagsmith-experiment-lifecycle/scripts/segments');
+  const { rng } = require('../../flagsmith-segment-rollout/scripts/segments');
   const arm = (n, k, v) => ({ n, payers: Array(k).fill(v) });
   const eq = probBestRpv({ a: arm(1000, 50, 10), b: arm(1000, 50, 10) }, 4000, rng(1));
   assert.ok(Math.abs(eq.a - 0.5) < 0.05, JSON.stringify(eq));
@@ -83,4 +83,11 @@ test('price drift (price changed mid-test) blocks the decision', () => {
   const r = analyze([...records, extra], CFG);
   assert.deepStrictEqual(r.drift, [5.99]);
   assert.strictEqual(r.verdict, 'DO_NOT_DECIDE_PRICE_DRIFT');
+});
+
+test('shared event log: review_summary_label records (untagged) never enter paywall analysis', () => {
+  const review = Array.from({ length: 300 }, (_, i) => ({ ts: '2026-11-28T00:00:00Z', identity: `visitor_${i}`, type: 'exposure', variant: 'ai_label', region: 'EU' }));
+  const r = analyze([...records, ...review, ...review.map((x) => ({ ...x, type: 'checkout_started' }))], CFG);
+  assert.strictEqual(r.identities, 3302);
+  assert.ok(!r.variants.includes('ai_label'));
 });

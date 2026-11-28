@@ -99,3 +99,31 @@ export const FIRST_CHARGE: Record<PlanId | "trial", number> = { monthly: 4.99, a
 export function subscribeRate(region: Region, device: Device, variant: PaywallVariant): number {
   return Math.min(1, BASE_SUBSCRIBE[region] * PAYWALL_MULTIPLIER[region][variant] * PAYWALL_DEVICE_MULTIPLIER[device]);
 }
+
+// ============================================================================
+//  Guardrails (CONTRACT v2) — also INVENTED numbers.
+// ============================================================================
+
+/**
+ * review_summary_label guardrail `checkout_started` (direction down = bad).
+ * Only visitors who added to cart can start checkout, so it is roughly proportional to add_to_cart.
+ * Assumption: an "AI-generated" label leaves a little doubt that also shows at checkout
+ * (ai_label slightly lower); the "verified" wording recovers most of it.
+ */
+export const CHECKOUT_GIVEN_ATC: Record<Variant, number> = {
+  no_label: 0.62,
+  ai_label: 0.57,
+  ai_label_verified: 0.61,
+};
+
+/**
+ * paywall_layout guardrail `membership_cancel` (direction up = bad): probability a subscriber
+ * cancels (from /plus → Manage → Cancel membership) within the simulated window.
+ * Assumption: trial users cancel most (they never paid), annual subscribers least (paid up front).
+ */
+export const CANCEL_GIVEN_SUBSCRIBE: Record<PaywallVariant, number> = {
+  monthly_first: 0.14,
+  annual_first: 0.06,
+  trial_7d: 0.38,
+};
+

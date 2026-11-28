@@ -1,0 +1,16 @@
+{
+  "name": "AI label vs add-to-cart",
+  "hypothesis": "Labelling the AI review summary as AI-generated lowers add-to-cart; 'verified by humans' recovers trust",
+  "flag": "review_summary_label",
+  "control": "no_label",
+  "variants": ["ai_label", "ai_label_verified"],
+  "primary": { "event": "add_to_cart", "aggregation": "occurrence", "direction": "up" },
+  "secondary": [{ "event": "summary_expanded", "aggregation": "count", "direction": "informational" }],
+  "guardrails": [
+    { "event": "checkout_started", "aggregation": "occurrence", "direction": "up", "bad_when": "down", "max_regression": 0.10 }
+  ],
+  "segments": ["region", "device"],
+  "min_per_variant": 200,
+  "decision": { "min_p_best": 0.95, "segment_min_p": 0.9, "guardrail_p": 0.9 },
+  "_notes": "direction = Flagsmith metric polarity (up: higher is better, down: lower is better). max_regression is relative to control (0.10 = 10%)."
+}

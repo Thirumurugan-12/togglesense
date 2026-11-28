@@ -47,3 +47,13 @@ Flagsmith results are global only. The app ALSO records every exposure and event
   - `subscription_revenue` (Sum, uses numeric `value` = first-charge USD: monthly 4.99, annual 39.99, trial 0 → the skill models expected value separately) — fired together with `paywall_subscribe`
 - Local event log (same store/endpoint as experiment 1) adds optional fields: `"experiment": "paywall_layout"`, `"value": number`. Records from experiment 1 omit `experiment` (treated as `review_summary_label`).
 - Paywall placements: `/plus` page and a membership upsell panel in `/cart`. Same visitor identity + traits as experiment 1.
+
+---
+
+# Guardrails + protocol (added for v2)
+
+- Experiment 1 guardrail: `checkout_started` (Occurrence, direction **down = bad**; must not drop vs control). Fired when the visitor reaches `/checkout` with items. Logged locally with the visitor's review_summary_label variant.
+- Experiment 2 guardrail: `membership_cancel` (Occurrence, direction **up = bad**; must not rise vs control). Fired from a "Cancel membership" action on `/plus` for members. Logged with `"experiment":"paywall_layout"`.
+- Protocol files (source of truth, committed): `experiments/review_summary_label.protocol.json`, `experiments/paywall_layout.protocol.json` with keys: `name, flag, control, variants[], primary{event,aggregation,direction}, secondary[], guardrails[{event,aggregation,direction,max_regression}], segments[], min_per_variant, decision{min_p_best, segment_min_p}, prices? (paywall)`.
+- Audit log: `.flagsmith-audit.jsonl` at repo root — one JSON line per gate decision: `{ts, experiment, action, decision: "allowed"|"refused"|"dry-run", reasons[], actor: "human"|"agent", evidence{...}}`.
+- Lifecycle skill renamed: `skill/flagsmith-experiment-lifecycle` → `skill/flagsmith-segment-rollout` (SKILL.md `name: flagsmith-segment-rollout`).

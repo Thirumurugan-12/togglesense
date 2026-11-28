@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import type { PlanId } from "@/lib/experiment";
+import type { PaywallVariant, PlanId } from "@/lib/experiment";
 import {
   FREE_SHIPPING_THRESHOLD,
   MEMBER_DISCOUNT,
@@ -24,6 +24,8 @@ export interface Membership {
   plan: PlanId;
   trial: boolean;
   since: string;
+  /** paywall_layout variant the visitor joined under (attributes a later membership_cancel). */
+  variant?: PaywallVariant;
 }
 
 export interface PricedLine extends CartLine {
@@ -52,7 +54,7 @@ interface CartState extends Totals {
   setQty: (slug: string, colorId: string, qty: number) => void;
   remove: (slug: string, colorId: string) => void;
   clear: () => void;
-  join: (plan: PlanId, trial: boolean) => void;
+  join: (plan: PlanId, trial: boolean, variant?: PaywallVariant) => void;
   cancelMembership: () => void;
 }
 
@@ -163,7 +165,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clear = useCallback(() => setLines([]), []);
   const join = useCallback(
-    (plan: PlanId, trial: boolean) => setMembership({ plan, trial, since: new Date().toISOString() }),
+    (plan: PlanId, trial: boolean, variant?: PaywallVariant) =>
+      setMembership({ plan, trial, since: new Date().toISOString(), ...(variant ? { variant } : {}) }),
     [],
   );
   const cancelMembership = useCallback(() => setMembership(null), []);

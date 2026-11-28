@@ -1,16 +1,16 @@
 ---
 name: flagsmith-paywall-experiment
-description: Specialist for paywall and pricing A/B tests on Flagsmith (annual-first default, free trial vs none, 2 vs 3 tiers/decoy, price points, hard vs soft paywall, upsell placement). Plans from ready playbooks, adds a revenue Sum metric and guardrails next to the primary subscribe metric, and decides on revenue per visitor (not conversion), with expected value for trial arms, per-region breakdown, SRM and price-drift checks. Ships only behind pricing safety gates. Builds on the flagsmith-experiment-lifecycle skill for create/start/monitor/ship/cleanup. Use when the user wants to test or decide a paywall, pricing page, plan layout, free trial, subscription upsell or price change, or mentions .flagsmith-paywall.json.
+description: Specialist for paywall and pricing A/B tests on Flagsmith (annual-first default, free trial vs none, 2 vs 3 tiers/decoy, price points, hard vs soft paywall, upsell placement). Plans from ready playbooks, adds a revenue Sum metric and guardrails next to the primary subscribe metric, and decides on revenue per visitor (not conversion), with expected value for trial arms, per-region breakdown, SRM and price-drift checks. Ships only behind pricing safety gates. Builds on the flagsmith-segment-rollout skill for create/start/monitor/ship/cleanup. Use when the user wants to test or decide a paywall, pricing page, plan layout, free trial, subscription upsell or price change, or mentions .flagsmith-paywall.json.
 license: MIT
-compatibility: Requires the sibling skill flagsmith-experiment-lifecycle (../flagsmith-experiment-lifecycle or FLAGSMITH_LIFECYCLE_DIR), Node.js 18+, git, Flagsmith CLI v2; env FLAGSMITH_API_KEY, FLAGSMITH_PROJECT_ID, FLAGSMITH_ENVIRONMENT_KEY.
+compatibility: Requires the sibling skill flagsmith-segment-rollout (../flagsmith-segment-rollout, or FLAGSMITH_SEGMENT_ROLLOUT_DIR / legacy FLAGSMITH_LIFECYCLE_DIR), Node.js 18+, git, Flagsmith CLI v2; env FLAGSMITH_API_KEY, FLAGSMITH_PROJECT_ID, FLAGSMITH_ENVIRONMENT_KEY.
 metadata:
-  version: "1.0.0"
-  depends-on: flagsmith-experiment-lifecycle
+  version: "2.0.0"
+  depends-on: flagsmith-segment-rollout
 ---
 
 # Flagsmith paywall experiment
 
-A layer on top of **flagsmith-experiment-lifecycle** (`$LC` below). That skill owns state, create, start, results, segment ship and cleanup. This skill adds the paywall playbooks, revenue metrics, the revenue-per-visitor decision and the pricing safety gates.
+A layer on top of **flagsmith-segment-rollout** (`$LC` below). That skill owns state, create, start, results, segment ship and cleanup. This skill adds the paywall playbooks, revenue metrics, the revenue-per-visitor decision and the pricing safety gates.
 
 ```bash
 P=<this skill dir>/scripts; LC=<lifecycle skill dir>/scripts
@@ -36,11 +36,11 @@ This writes the lifecycle state (control = the flag's default value, primary = O
 Sample size: RPV is noisier than conversion. Plan for at least 2× the lifecycle conversion estimate, and run full weeks.
 
 **CREATE.** Run `node $LC/preflight.js`, then `node $LC/create.js` (dry-run), then `--apply`. That creates the flag, keyed variants, the primary metric and the experiment.
-Then `node $P/metrics.js [--path app]` (dry-run), then `--apply`. It creates Sum(`subscription_revenue`) and the guardrail metrics and attaches them to the experiment. It is idempotent.
+Then `node $P/metrics.js [--path app]` (dry-run), then `--apply`, and `node $LC/guardrails.js` (dry-run → `--apply`) for the protocol guardrails. It creates Sum(`subscription_revenue`) and the guardrail metrics and attaches them to the experiment. It is idempotent.
 It skips any event that `git grep` can't find in the code. Instrument first, or pass `--include-missing`.
 
 **INSTRUMENT.** Follow `$LC/../references/instrument.md`. Also fire `subscription_revenue` with numeric `value` = the first charge in USD (trial = 0) together with `paywall_subscribe`. Log the same events to the app's event log with `"experiment":"<flag>"`.
-Then run `node $LC/check-instrumentation.js --path app`.
+Then run `node $LC/protocol.js validate experiments/<flag>.protocol.json --path app`. Besides the lifecycle checks it FAILs when the locked `prices` in the protocol differ from the plan prices in code, or when `subscription_revenue` is tracked without a `value`.
 
 **START.** Run `node $LC/experiment.js start`, which is a dry-run. Show the plan. After the human types the name, run it with `--confirm "<name>"`.
 
@@ -57,7 +57,7 @@ Ask the human to choose.
 
 **SHIP.** Run `node $P/ship.js --variant <key>|--control`. This dry-run passes the paywall guards, then shows the lifecycle `experiment.js complete` plan. After the human approves, run it with `--confirm "<name>"`.
 For a region override after the global complete, run `node $P/ship.js --variant <key> --segment region=EU [--confirm "<name>"]`. This delegates to `$LC/ship-segment.js`, which verifies with `flagsmith evaluate`.
-If the human wants to ship a different arm from the RPV leader, they need `--against-rpv "<reason>"`.
+If the human wants to ship a different arm from the RPV leader, they need `--against-rpv "<reason>"`. A protocol guardrail breach (e.g. `membership_cancel` up) refuses the ship unless the human gives `--override-guardrail "<reason>"`. All refusals land in `.flagsmith-audit.jsonl`.
 
 **CLEANUP.** Run `node $LC/cleanup.js` as in the lifecycle skill. Keep the flag while a segment override targets it.
 

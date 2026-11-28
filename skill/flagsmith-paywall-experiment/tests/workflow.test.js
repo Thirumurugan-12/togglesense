@@ -87,7 +87,7 @@ test('ship.js guards: analysis, SRM, trial ack, against-RPV, then delegates to l
   const t = sandbox();
   t.run('plan.js', ['--playbook', 'annual_vs_trial', '--feature', 'paywall_layout', '--name', NAME]);
   t.patch({ experiment_id: 3, feature_id: 10, variant_ids: { annual_first: 101, trial_7d: 102 }, instrumented: true, status: 'running', environment_name: 'Development' });
-  assert.match(t.run('ship.js', ['--variant', 'annual_first']).out, /REFUSED: no revenue.js analysis/);
+  assert.match(t.run('ship.js', ['--variant', 'annual_first']).out, /REFUSED paywall-ship: no revenue.js analysis/);
   const rev = t.run('revenue.js', ['--file', FIX]);
   assert.match(rev.out, /WINNER on RPV: annual_first/);
   assert.strictEqual(t.state().paywall.analysis.rpv_best, 'annual_first');
@@ -108,5 +108,28 @@ test('ship.js guards: analysis, SRM, trial ack, against-RPV, then delegates to l
   assert.strictEqual(t.state().paywall.shipped.target, 'annual_first');
 
   t.patch({ paywall: { ...t.state().paywall, analysis: { ...t.state().paywall.analysis, srm_p: 1e-6 } } });
-  assert.match(t.run('ship.js', ['--variant', 'annual_first', '--confirm', NAME]).out, /REFUSED: sample ratio mismatch/);
+  assert.match(t.run('ship.js', ['--variant', 'annual_first', '--confirm', NAME]).out, /REFUSED paywall-ship: sample ratio mismatch/);
+});
+
+test('pw.js finds the renamed sibling; FLAGSMITH_LIFECYCLE_DIR still works as an alias', () => {
+  const t = sandbox();
+  const LC = path.join(__dirname, '..', '..', 'flagsmith-segment-rollout', 'scripts');
+  assert.strictEqual(t.run('plan.js', ['--list'], { FLAGSMITH_LIFECYCLE_DIR: LC }).code, 0);
+  assert.strictEqual(t.run('plan.js', ['--list'], { FLAGSMITH_SEGMENT_ROLLOUT_DIR: LC }).code, 0);
+  const bad = t.run('plan.js', ['--list'], { FLAGSMITH_LIFECYCLE_DIR: '/nope' });
+  assert.strictEqual(bad.code, 3);
+  assert.match(bad.out, /flagsmith-segment-rollout skill not found/);
+});
+
+test('ship.js refuses (audited) when state prices drift from the protocol', () => {
+  const t = sandbox();
+  t.run('plan.js', ['--playbook', 'annual_vs_trial', '--feature', 'paywall_layout', '--name', NAME, '--prices', 'monthly=5.99,annual=39.99']);
+  t.patch({ experiment_id: 3, status: 'running', paywall: { ...t.state().paywall, analysis: { at: new Date().toISOString(), srm_p: 0.5, drift: [], rpv_best: 'annual_first', p_rpv: 0.99, verdict: 'WINNER' } } });
+  fs.mkdirSync(path.join(t.dir, 'experiments'));
+  fs.writeFileSync(path.join(t.dir, 'experiments', 'paywall_layout.protocol.json'), JSON.stringify({ flag: 'paywall_layout', prices: { monthly: 4.99, annual: 39.99 } }));
+  const r = t.run('ship.js', ['--variant', 'annual_first', '--confirm', NAME]);
+  assert.strictEqual(r.code, 4);
+  assert.match(r.out, /REFUSED paywall-ship: locked prices in state .* differ from protocol/);
+  const last = JSON.parse(fs.readFileSync(path.join(t.dir, '.flagsmith-audit.jsonl'), 'utf8').trim().split('\n').pop());
+  assert.deepStrictEqual([last.action, last.decision, last.actor], ['paywall-ship', 'refused', 'human']);
 });
